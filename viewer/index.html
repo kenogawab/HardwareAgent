@@ -1,0 +1,682 @@
+<title>HardwareAgent 窓</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 作業台: 3D を主役に、下（広い画面では右）に印と確かめの欄。色は製図の青と、印の朱 */
+:root {
+  --bg: #eef1f4; --panel: #ffffff; --fg: #1d2530; --muted: #5d6877; --line: #d5dbe3;
+  --accent: #1f5fa8; --mark: #d9481c; --bad: #b42318; --bad-bg: #fdecea;
+  --stage: #e3e8ee; --grid: #c9d1db;
+  --ui: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", system-ui, sans-serif;
+  --mono: ui-monospace, Consolas, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12161c; --panel: #1a2028; --fg: #e6ebf1; --muted: #9aa5b3; --line: #2c3540;
+  --accent: #6aa7ea; --mark: #ff7a4d; --bad: #ff8a80; --bad-bg: #3a1d1b;
+  --stage: #161b22; --grid: #2a323d; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12161c; --panel: #1a2028; --fg: #e6ebf1; --muted: #9aa5b3; --line: #2c3540;
+  --accent: #6aa7ea; --mark: #ff7a4d; --bad: #ff8a80; --bad-bg: #3a1d1b;
+  --stage: #161b22; --grid: #2a323d; color-scheme: dark }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font-family: var(--ui); font-size: 14px; line-height: 1.55; }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 12px 24px; max-width: 1280px; margin: 0 auto; display: grid; gap: 12px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+h1 { font-size: 18px; margin: 0; text-wrap: balance; }
+.meta { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+.main { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .main { grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); align-items: start; } }
+.stage { position: relative; background: var(--stage); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; height: min(62vh, 620px); min-height: 300px; touch-action: none; }
+.stage canvas { display: block; width: 100%; height: 100%; }
+.hint { position: absolute; left: 10px; bottom: 10px; right: 10px; font-size: 12px; color: var(--muted); pointer-events: none; }
+.load { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+.bar { display: flex; flex-wrap: wrap; gap: 6px; }
+button, .chip { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 7px; padding: 5px 10px; cursor: pointer; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary { background: var(--mark); border-color: var(--mark); color: #fff; font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+.side { display: grid; gap: 12px; min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 8px; min-width: 0; }
+.card h2 { font-size: 14px; margin: 0; letter-spacing: .02em; }
+.label { font-size: 11px; color: var(--muted); letter-spacing: .06em; }
+.xyz { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; }
+textarea { font: inherit; width: 100%; min-height: 64px; border: 1px solid var(--line); border-radius: 7px; padding: 7px; background: var(--bg); color: var(--fg); resize: vertical; box-sizing: border-box; }
+.note { font-size: 12px; color: var(--muted); }
+ul.marks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+ul.marks li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; border-top: 1px dashed var(--line); padding-top: 6px; }
+.num { font-family: var(--mono); font-weight: 600; color: #fff; background: var(--mark); border-radius: 50%; width: 22px; height: 22px; display: grid; place-items: center; font-size: 12px; }
+.mtext { min-width: 0; overflow-wrap: anywhere; }
+.mtext .xyz { font-size: 11px; color: var(--muted); }
+/* 図面: SVG を紙（白）の上に出し、印は点で重ねる */
+.sheet { cursor: crosshair; }
+.sheet img { position: absolute; left: 0; top: 0; max-width: none; background: #fff; user-select: none; -webkit-user-drag: none; pointer-events: none; box-shadow: 0 0 0 1px var(--line); }
+.pin { position: absolute; transform: translate(-50%, -50%); width: 20px; height: 20px; border-radius: 50%; background: var(--mark); color: #fff; font-family: var(--mono); font-size: 11px; font-weight: 600; display: grid; place-items: center; pointer-events: none; box-shadow: 0 0 0 2px #fff; }
+.pin.new { background: transparent; border: 3px solid var(--mark); width: 18px; height: 18px; }
+/* タブ: 名前の後ろに「古い」を文で出す（色だけにしない） */
+.old { font-size: 11px; font-weight: 600; margin-left: 5px; padding: 0 5px; border-radius: 4px; border: 1px solid currentColor; }
+.tabnote { font-size: 12px; color: var(--muted); }
+.tabnote.stale { color: var(--bad); background: var(--bad-bg); border-radius: 7px; padding: 4px 8px; }
+/* 表（CSV）と文書（Markdown）: 枠の中で縦横に動かす（ページは横にはみ出さない） */
+.pane { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: auto; max-height: min(70vh, 720px); min-height: 160px; position: relative; }
+.pane .load { position: static; padding: 24px; }
+table.csv { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+table.csv th, table.csv td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; white-space: nowrap; }
+table.csv thead th { position: sticky; top: 0; background: var(--panel); font-size: 12px; color: var(--muted); z-index: 1; }
+table.csv td { cursor: crosshair; }
+table.csv td.n { text-align: right; font-family: var(--mono); }
+table.csv th.rn { color: var(--muted); font-family: var(--mono); font-weight: 400; cursor: crosshair; }
+table.csv .pick { outline: 3px solid var(--mark); outline-offset: -3px; }
+table.csv .tag { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 4px; border-radius: 9px; background: var(--mark); color: #fff; font-family: var(--mono); font-size: 11px; font-weight: 600; }
+.doc { padding: 4px 16px 16px; max-width: 52em; overflow-wrap: anywhere; }
+.doc h1, .doc h2, .doc h3, .doc h4 { margin: 18px 0 6px; line-height: 1.35; } .doc h1 { font-size: 18px; } .doc h2 { font-size: 16px; } .doc h3, .doc h4 { font-size: 14px; }
+.doc p, .doc ul, .doc ol, .doc blockquote { margin: 6px 0; } .doc ul, .doc ol { padding-left: 1.4em; }
+.doc code { font-family: var(--mono); font-size: 12px; background: var(--bg); border-radius: 4px; padding: 0 3px; }
+.doc pre { background: var(--bg); border-radius: 7px; padding: 8px; overflow-x: auto; overflow-wrap: normal; } .doc pre code { padding: 0; }
+.doc blockquote { border-left: 3px solid var(--line); padding-left: 10px; color: var(--muted); }
+.doc .tw { overflow-x: auto; } .doc table { border-collapse: collapse; font-size: 13px; } .doc th, .doc td { border: 1px solid var(--line); padding: 4px 7px; vertical-align: top; text-align: left; } .doc th { background: var(--bg); }
+.doc a { color: var(--accent); }
+/* 言語の切り替え（窓の外のブラウザで開いたときだけ。パソコンの窓は上の帯で選ぶ） */
+.langpick { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.langpick select { font: inherit; font-size: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 7px; padding: 3px 6px; }
+code.path { overflow-wrap: anywhere; flex: 1 1 12em; min-width: 0; }
+/* AI エージェントへの一言（いつでも出す） */
+.ask { display: grid; gap: 6px; border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.ask .bar { align-items: center; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1 id="title"></h1>
+    <span class="meta" id="meta"></span>
+    <label class="langpick" id="langPick" hidden><span class="label" data-i18n="language"></span>
+      <select id="lang"><option value="ja">日本語</option><option value="en">English</option></select></label>
+  </header>
+
+  <section class="card" id="empty" hidden aria-labelledby="hEmpty" style="max-width:44em">
+    <h2 id="hEmpty" data-i18n="emptyHead"></h2>
+    <p style="margin:0" data-i18n="emptyText"></p>
+    <div id="emptyCopy" hidden style="display:grid;gap:8px">
+      <div class="label" data-i18n="folder"></div>
+      <div class="bar"><code class="xyz path" id="emptyPath"></code><button data-copy="emptyPath" data-i18n="copy"></button></div>
+      <div class="label" data-i18n="cmdLabel"></div>
+      <div class="bar"><code class="xyz path" id="emptyCmd"></code><button data-copy="emptyCmd" data-i18n="copy"></button></div>
+    </div>
+  </section>
+
+  <div class="main" id="main">
+    <div class="side" style="gap:8px">
+      <div class="bar" id="tabs" role="tablist" data-i18n-aria="tabsAria" hidden></div>
+      <div class="tabnote" id="tabNote" hidden></div>
+      <div class="stage" id="stage">
+        <div class="load" id="load"></div>
+        <div class="hint" data-i18n-html="hint3d"></div>
+      </div>
+      <div class="stage sheet" id="sheet" hidden>
+        <img id="sheetImg" alt="">
+        <div id="sheetPins"></div>
+        <div class="load" id="sheetLoad"></div>
+        <div class="hint" data-i18n-html="hintSheet"></div>
+      </div>
+      <div class="pane" id="tablePane" hidden></div>
+      <div class="pane" id="docPane" hidden></div>
+      <div class="bar" id="sheetBar" hidden><button id="sheetFit" data-i18n="fit"></button></div>
+      <div class="bar" id="bar3d" role="group" data-i18n-aria="viewAria">
+        <button id="vIso" class="on" data-i18n="iso"></button><button id="vTop" data-i18n="top"></button><button id="vFront" data-i18n="front"></button>
+        <span style="flex:1"></span>
+        <span class="bar" id="partBtns"></span><button id="tGhost" aria-pressed="false" data-i18n="ghost"></button>
+      </div>
+    </div>
+
+    <div class="side">
+      <section class="card" aria-labelledby="hMark">
+        <h2 id="hMark" data-i18n="markHead"></h2>
+        <div id="pickNone" class="note"></div>
+        <div id="pickBox" hidden>
+          <div class="label" data-i18n="picked"></div>
+          <div><b id="pickPart"></b> <span class="xyz" id="pickXyz"></span></div>
+          <textarea id="pickNote" data-i18n-ph="notePh"></textarea>
+          <div class="bar"><button class="primary" id="save" data-i18n="save"></button><button id="cancel" data-i18n="cancel"></button></div>
+        </div>
+        <div class="note" id="dbNote"></div>
+        <div id="aiBox" class="ask" hidden>
+          <div data-i18n="askPc"></div>
+          <div class="note" data-i18n="askPcNote" style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--line)"></div>
+          <div class="bar"><code class="xyz path" id="aiCmd"></code><button data-copy="aiCmd" data-i18n="copy"></button></div>
+        </div>
+        <ul class="marks" id="marks"></ul>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+/* 窓の中身（パソコンの窓・C# の WebView2 の中で動く）。
+   読む物: 同じ所の project.json（設計の .haproj の中身。パソコンの窓はフォルダの *.haproj をこの名前で返す）。
+   タブは見せ方の種類で持つ: 3d（部品の STL）・svg（図）・table（CSV）・image（PNG）・markdown（文書）。窓は分野を知らない。
+   印の置き場: 窓へ送る（窓が marks.json に書く）。窓の外で開いたときは、この画面の中だけ。 */
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  /* 窓の文（日本語・英語）。窓の文だけを訳す。部品・タブの名前、AI が書いた物（answer.md など）は訳さない。
+     言語: ?lang=（パソコンの窓が渡す）→ この画面で選んだ物（localStorage）→ 端末の言語（ja で始まれば日本語、ほかは英語） */
+  const TEXT = {
+    ja: {
+      docTitle: "HardwareAgent 窓", language: "言語",
+      loadingTitle: "形を読み込んでいます", loading3d: "形を読み込んでいます…", loadingSheet: "図を読み込んでいます…", loading: "読み込んでいます…",
+      failTitle: "読み込めませんでした", fallbackTitle: "形", newDesign: "新しい設計",
+      projFail: (e) => `設計のファイルを読み込めませんでした（${e}）`, shapeFail: (e) => `形を読み込めませんでした（${e}）`, fail: (e) => `読み込めませんでした（${e}）`,
+      badVersion: (v) => `この窓が知らない版です（version ${v}）。窓を新しくしてください`,
+      notProject: (f) => `設計のファイルではありません（format ${f}）`,
+      notSvg: (f) => `${f} は SVG ではありません`, notImage: (f) => `${f} は画像として読めません`,
+      unknownType: (k) => `この窓はこの種類のタブ（${k}）を知りません。窓を新しくしてください`,
+      meta: (at, parts, tabs) => (at ? at + " の形 · " : "") + (parts == null ? "形なし" : parts + " 部品") + (tabs > 1 ? " · タブ " + tabs : ""),
+      old: "古い", stale: (t, s) => `古い: このタブ（${t} の計算）は、今の形（${s}）より前に作った物です。`, computed: (t) => t + " の計算",
+      emptyHead: "まだ形がありません",
+      emptyText: "このフォルダで AI エージェント（Claude Code など）を開き、作りたい物を伝えてください。AI が形を出すと、ここに出ます。",
+      folder: "フォルダ", cmdLabel: "開くコマンド（PowerShell などに貼る。Codex なら claude の代わりに codex）",
+      copy: "コピー", copied: "コピーしました",
+      tabsAria: "見るもの", viewAria: "見る向きと部品",
+      hint3d: "1 本指で回す・2 本指で拡大と移動・<b>軽く押すと印を置く</b>",
+      hintSheet: "指 2 本かホイールで拡大・1 本指で動かす・<b>軽く押すと印を置く</b>",
+      fit: "全体を見る", iso: "斜め", top: "上", front: "正面", ghost: "透かす",
+      markHead: "修正したい点をクリックし、修正内容を下のコメント欄に記入してください",
+      picked: "押した所", notePh: "例: この角を R3 で丸めたい／ここにネジ穴を足したい", save: "印を残す", cancel: "やめる",
+      hint: {
+        "3d": "3D の形を軽く押すと、その場所に印が出ます。",
+        svg: "図を軽く押すと、その場所に印が出ます。",
+        image: "画像を軽く押すと、その場所に印が出ます。",
+        table: "表のます（または左の行の番号）を押すと、そこに印が出ます。",
+        markdown: "文書には印を付けません。直したい所は、ほかのタブに印を付けるか、AI に言ってください。",
+      },
+      xyz: (x, y, z) => `X ${x}  Y ${y}  Z ${z} mm`, sheetXy: (x, y, img) => `X ${x}  Y ${y}（${img ? "画像の画素" : "図の座標"}）`,
+      rowAt: (r) => `${r} 行目`, rowHead: "行", noNote: "（一言なし）", del: "消す",
+      askPc: "印を付けたら、開いた AI エージェントに「直して」と送ってください。直す所が無く、解析や BOM などを頼みたいときは、その頼みをそのまま送ります。",
+      askPcNote: "AI エージェントをまだ開いていなければ、次のコマンドを PowerShell などに貼って、このフォルダで開いてください（Codex なら claude の代わりに codex）。",
+      localOnly: "この開き方では、印はこの画面の中だけに残ります。",
+    },
+    en: {
+      docTitle: "HardwareAgent window", language: "Language",
+      loadingTitle: "Loading the design", loading3d: "Loading the shape…", loadingSheet: "Loading the drawing…", loading: "Loading…",
+      failTitle: "Could not load", fallbackTitle: "Design", newDesign: "New design",
+      projFail: (e) => `Could not load the design file (${e})`, shapeFail: (e) => `Could not load the shape (${e})`, fail: (e) => `Could not load (${e})`,
+      badVersion: (v) => `This window does not know this version (version ${v}). Please update the window.`,
+      notProject: (f) => `This is not a design file (format ${f})`,
+      notSvg: (f) => `${f} is not an SVG`, notImage: (f) => `${f} cannot be read as an image`,
+      unknownType: (k) => `This window does not know this kind of tab (${k}). Please update the window.`,
+      meta: (at, parts, tabs) => (at ? "Shape of " + at + " · " : "") + (parts == null ? "no shape" : parts + (parts === 1 ? " part" : " parts")) + (tabs > 1 ? " · " + tabs + " tabs" : ""),
+      old: "Old", stale: (t, s) => `Old: this tab (computed ${t}) was made before the current shape (${s}).`, computed: (t) => "Computed " + t,
+      emptyHead: "No shape yet",
+      emptyText: "Open an AI agent (Claude Code, etc.) in this folder and tell it what you want to make. When the AI outputs a shape, it appears here.",
+      folder: "Folder", cmdLabel: "Command to open it (paste into PowerShell, etc.; for Codex, use codex instead of claude)",
+      copy: "Copy", copied: "Copied",
+      tabsAria: "What to view", viewAria: "View direction and parts",
+      hint3d: "Drag with one finger to rotate · two fingers to zoom and pan · <b>tap to place a mark</b>",
+      hintSheet: "Two fingers or the wheel to zoom · one finger to move · <b>tap to place a mark</b>",
+      fit: "Fit all", iso: "Angled", top: "Top", front: "Front", ghost: "See-through",
+      markHead: "Click the point you want to change, then write the change in the comment box below.",
+      picked: "Selected point", notePh: "e.g. Round this corner to R3 / Add a screw hole here", save: "Save mark", cancel: "Cancel",
+      hint: {
+        "3d": "Tap the 3D shape to place a mark there.",
+        svg: "Tap the drawing to place a mark there.",
+        image: "Tap the image to place a mark there.",
+        table: "Tap a cell (or a row number on the left) to place a mark there.",
+        markdown: "Documents cannot be marked. Mark another tab, or tell the AI what to change.",
+      },
+      xyz: (x, y, z) => `X ${x}  Y ${y}  Z ${z} mm`, sheetXy: (x, y, img) => `X ${x}  Y ${y} (${img ? "image pixels" : "drawing coordinates"})`,
+      rowAt: (r) => `Row ${r}`, rowHead: "Row", noNote: "(no comment)", del: "Delete",
+      askPc: "After placing marks, send “fix it” to the AI agent you opened. If nothing needs fixing and you want an analysis, a BOM or similar, just send that request.",
+      askPcNote: "If no AI agent is open yet, paste the command below into PowerShell, etc. to open one in this folder (for Codex, use codex instead of claude).",
+      localOnly: "Opened this way, marks stay only on this screen.",
+    },
+  };
+  const LANGS = Object.keys(TEXT), KEY = "hwa-lang", qs = new URLSearchParams(location.search);
+  // パソコンの窓は ?folder=<道> を付けて開く。そのフォルダで AI エージェントを開くコマンド（形が無いときも有るときも出す）
+  const dir = qs.get("folder"), openCmd = dir ? `cd -LiteralPath '${dir.replace(/'/g, "''")}'; claude` : "";
+  const stored = () => { try { return localStorage.getItem(KEY); } catch (_) { return null; } };
+  let lang = [qs.get("lang"), stored(), (navigator.language || "").toLowerCase().startsWith("ja") ? "ja" : "en"].find((l) => LANGS.includes(l));
+  let T = TEXT[lang];
+  // 言語で変わる文は say(要素, () => 文) で出す。言語を変えたら、出ている物を言い直す
+  const said = new Set();
+  const say = (el, f) => { el._say = f; el.textContent = f(); said.add(el); };
+  const put = (el, text) => { said.delete(el); el.textContent = text; };
+  const keyed = (k, ...a) => Object.assign(new Error(k), { k, a });  // 言語に合わせて言い直せる誤り
+  const why = (e) => (e && e.k ? T[e.k](...e.a) : (e && e.message) || String(e));
+  function applyStatic() {
+    document.documentElement.lang = lang;
+    document.querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = T[e.dataset.i18n]; });
+    document.querySelectorAll("[data-i18n-html]").forEach((e) => { e.innerHTML = T[e.dataset.i18nHtml]; });  // 表の中の文だけ（外から来た物は入れない）
+    document.querySelectorAll("[data-i18n-ph]").forEach((e) => { e.placeholder = T[e.dataset.i18nPh]; });
+    document.querySelectorAll("[data-i18n-aria]").forEach((e) => { e.setAttribute("aria-label", T[e.dataset.i18nAria]); });
+  }
+  const relang = [];  // 言語を変えたときに作り直す所
+  function setLang(l) {
+    if (!LANGS.includes(l) || l === lang) return;
+    lang = l; T = TEXT[l];
+    try { localStorage.setItem(KEY, l); } catch (_) { /* 覚えられなくても切り替える */ }
+    applyStatic();
+    said.forEach((el) => { el.textContent = el._say(); });  // 隠れた所・作っておいた表も
+    relang.forEach((f) => f());
+  }
+  applyStatic();
+  $("lang").value = lang;
+  $("lang").onchange = (e) => setLang(e.target.value);
+  if (!(window.chrome && window.chrome.webview)) $("langPick").hidden = false;  // パソコンの窓では上の帯で選ぶ
+  say($("title"), () => T.loadingTitle); say($("load"), () => T.loading3d); say($("sheetLoad"), () => T.loadingSheet);
+  let docTitle = null;  // 設計の名前（あればそれを、無ければ窓の名前を出す）
+  const setDocTitle = () => { document.title = docTitle || T.docTitle; };
+  setDocTitle(); relang.push(setDocTitle);
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const stage = $("stage");
+  const COLORS = [0x8fa3b8, 0xb9c6d4, 0x6f8296, 0xa7b59a, 0xc2a98a, 0x9a8fb8];
+  const TYPES = ["3d", "svg", "table", "image", "markdown"];
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  stage.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 20000);
+  camera.up.set(0, 0, 1);  // 設計の座標は Z が上
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.85));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(200, -300, 400); scene.add(sun);
+  let grid = null;
+  const meshes = [];
+  const loader = new THREE.STLLoader();
+  const box = new THREE.Box3();
+
+  async function loadPart(p, i) {
+    const r = await fetch(p.file);
+    if (!r.ok) throw new Error(p.file + " " + r.status);
+    const buf = await r.arrayBuffer();
+    const geo = loader.parse(buf); geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: COLORS[i % COLORS.length], roughness: 0.65, metalness: 0.05, side: THREE.DoubleSide });
+    const m = new THREE.Mesh(geo, mat); m.userData.name = p.name; scene.add(m); meshes.push(m);
+    const b = document.createElement("button"); b.textContent = p.name; b.className = "on"; b.setAttribute("aria-pressed", "true");
+    b.onclick = () => { m.visible = !m.visible; b.classList.toggle("on", m.visible); b.setAttribute("aria-pressed", String(m.visible)); };
+    $("partBtns").append(b);
+  }
+
+  let center = new THREE.Vector3(), size = 200;
+  function view(kind) {
+    const dir = { iso: [0.55, -0.85, 0.62], top: [0, -0.001, 1], front: [0, -1, 0.08] }[kind];
+    camera.position.copy(center).add(new THREE.Vector3(...dir).normalize().multiplyScalar(size * 2.1));
+    controls.target.copy(center); controls.update();
+    ["vIso", "vTop", "vFront"].forEach((id) => $(id).classList.toggle("on", id === { iso: "vIso", top: "vTop", front: "vFront" }[kind]));
+  }
+  $("vIso").onclick = () => view("iso"); $("vTop").onclick = () => view("top"); $("vFront").onclick = () => view("front");
+  let ghost = false;
+  $("tGhost").onclick = () => { ghost = !ghost; meshes.forEach((m) => { m.material.transparent = ghost; m.material.opacity = ghost ? 0.35 : 1; m.material.depthWrite = !ghost; m.material.needsUpdate = true; }); $("tGhost").classList.toggle("on", ghost); $("tGhost").setAttribute("aria-pressed", String(ghost)); };
+
+  // プロジェクト: project.json（.haproj の中身・version 2）
+  async function readProject() {
+    const r = await fetch("project.json");
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error("project.json " + r.status);
+    return toProject(await r.json());
+  }
+  function toProject(v) {
+    if (v.format === "hardwareagent-project") {
+      if (v.version !== 2) throw keyed("badVersion", v.version);
+      return { ...v, tabs: (v.tabs || []).filter((t) => t && t.type && t.name) };
+    }
+    throw keyed("notProject", v.format);
+  }
+
+  let tabs = [], cur = null, shapeAt = null;  // cur: 今見ているタブ
+  const t3d = () => tabs.find((t) => t.type === "3d");
+  const when = (s) => { const d = new Date(s); return isNaN(d) ? s : d.toLocaleString(lang); };
+  const isOld = (t) => t.type !== "3d" && shapeAt && t.computed_at && new Date(t.computed_at) < new Date(shapeAt);
+
+  (async () => {
+    let p;
+    try { p = await readProject(); }
+    catch (e) { say($("title"), () => T.failTitle); say($("load"), () => T.projFail(why(e))); return; }
+    if (!p || !p.tabs.length) return showEmpty(p && p.title);
+    if (p.title) put($("title"), p.title); else say($("title"), () => T.fallbackTitle);
+    docTitle = p.title || null; setDocTitle();
+    tabs = p.tabs;
+    const s = t3d(); shapeAt = s && s.computed_at;
+    const parts = s ? (s.parts || []).length : 0;
+    say($("meta"), () => T.meta(shapeAt && when(shapeAt), s ? parts : null, tabs.length));
+    makeTabs();
+    if (!s) return;
+    try {
+      await Promise.all((s.parts || []).map(loadPart));
+      meshes.forEach((m) => { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); });
+      box.getCenter(center); size = box.getSize(new THREE.Vector3()).length() || 200;
+      grid = new THREE.GridHelper(Math.ceil(size * 1.4 / 10) * 10, 20); grid.rotation.x = Math.PI / 2; grid.position.set(center.x, center.y, box.min.z);
+      grid.material.color = new THREE.Color(css("--grid")); scene.add(grid);
+      $("load").hidden = true; view("iso"); drawMarks();
+    } catch (e) { say($("load"), () => T.shapeFail(why(e))); }
+  })();
+
+  // 形がまだ無いフォルダ（新しい設計を始めたばかり）。パソコンの窓は ?folder=<道> を付けて開く
+  function showEmpty(title) {
+    const name = title || (dir && dir.split(/[\\/]/).filter(Boolean).pop());
+    if (name) put($("title"), name); else say($("title"), () => T.newDesign);
+    $("main").hidden = true; $("empty").hidden = false;
+    if (!dir) return;
+    $("emptyPath").textContent = dir; $("emptyCmd").textContent = openCmd; $("emptyCopy").hidden = false;
+  }
+
+  if (dir) $("aiCmd").textContent = openCmd;
+  document.querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
+    const t = $(b.dataset.copy).textContent;
+    try { await navigator.clipboard.writeText(t); }
+    catch (_) { const a = document.createElement("textarea"); a.value = t; document.body.append(a); a.select(); document.execCommand("copy"); a.remove(); }
+    b.textContent = T.copied; setTimeout(() => { b.textContent = T.copy; }, 1500);
+  });
+
+  function resize() { const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+  new ResizeObserver(resize).observe(stage); resize();
+  (function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
+
+  // 印: 軽く押した所（動かしていない押し）を形に当てる
+  const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2();
+  const markGroup = new THREE.Group(); scene.add(markGroup);
+  const markMat = () => new THREE.MeshBasicMaterial({ color: new THREE.Color(css("--mark")), depthTest: false });
+  const dot = (r) => new THREE.SphereGeometry(Math.max(size * 0.006, 0.5) * r, 14, 10);
+  const pending = new THREE.Mesh(dot(1.3), markMat()); pending.renderOrder = 10; pending.visible = false; scene.add(pending);
+  let down = null, pick = null;
+  renderer.domElement.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+  renderer.domElement.addEventListener("pointerup", (e) => {
+    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || Date.now() - down.t > 600) { down = null; return; }
+    down = null;
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObjects(meshes.filter((m) => m.visible), false)[0];
+    if (!hit) return;
+    pick = { part: hit.object.userData.name, x: +hit.point.x.toFixed(1), y: +hit.point.y.toFixed(1), z: +hit.point.z.toFixed(1) };
+    pending.geometry = dot(1.3); pending.position.copy(hit.point); pending.visible = true;
+    const p = pick; showPick(p.part, () => T.xyz(p.x, p.y, p.z));
+  });
+  function showPick(where, xy) {
+    $("pickPart").textContent = where; say($("pickXyz"), xy);
+    $("pickBox").hidden = false; $("pickNone").hidden = true;
+  }
+  $("cancel").onclick = () => { pick = null; pending.visible = false; drawPins(); decorateTable(); $("pickBox").hidden = true; $("pickNone").hidden = false; $("pickNote").value = ""; };
+
+  // タブ（書いてある物だけ出る）。2 つ以上のときだけ並びを出す
+  function makeTabs() {
+    const bar = $("tabs");
+    if (tabs.length > 1) {
+      bar.hidden = false;
+      tabs.forEach((t) => {
+        const b = document.createElement("button"); b.setAttribute("role", "tab"); b.textContent = t.name;
+        if (isOld(t)) { const o = document.createElement("span"); o.className = "old"; say(o, () => T.old); b.append(o); }
+        b.onclick = () => show(t); bar.append(b);
+      });
+    }
+    show(tabs[0]);
+  }
+  function show(t) {
+    if (pick) $("cancel").onclick();
+    cur = t;
+    [...$("tabs").children].forEach((b, i) => { const on = tabs[i] === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+    const kind = t.type;
+    stage.hidden = kind !== "3d"; $("bar3d").hidden = kind !== "3d";
+    sheet.hidden = !(kind === "svg" || kind === "image"); $("sheetBar").hidden = sheet.hidden;
+    $("tablePane").hidden = kind !== "table"; $("docPane").hidden = kind !== "markdown";
+    say($("pickNone"), () => T.hint[kind] || "");
+    const note = $("tabNote");
+    note.classList.toggle("stale", !!isOld(t));
+    say(note, () => isOld(t) ? T.stale(when(t.computed_at), when(shapeAt)) : kind !== "3d" && t.computed_at ? T.computed(when(t.computed_at)) : "");
+    note.hidden = !note.textContent;
+    if (!TYPES.includes(kind)) { sheet.hidden = false; img.hidden = true; $("sheetPins").textContent = ""; $("sheetLoad").hidden = false; say($("sheetLoad"), () => T.unknownType(kind)); return; }
+    if (kind === "svg" || kind === "image") return showSheet(t);
+    if (kind === "table") return showTable(t);
+    if (kind === "markdown") return showDoc(t);
+  }
+
+  // 図（svg）と画像（image）: 絵として出し（SVG の中のスクリプトは動かない）、拡大・移動・押して印
+  const sheet = $("sheet"), img = $("sheetImg");
+  let k = 1, tx = 0, ty = 0, sheetW = 0;
+  const sheetTab = () => (cur && (cur.type === "svg" || cur.type === "image") && cur.vb ? cur : null);
+  async function showSheet(t) {
+    if (!t.vb) {
+      img.hidden = true; $("sheetPins").textContent = ""; $("sheetLoad").hidden = false; say($("sheetLoad"), () => T.loading);
+      try {
+        const r = await fetch(t.file); if (!r.ok) throw new Error(t.file + " " + r.status);
+        if (t.type === "svg") {
+          const text = await r.text();
+          const svg = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+          if (!svg || svg.nodeName.toLowerCase() !== "svg") throw keyed("notSvg", t.file);
+          const vb = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+          t.url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+          t.vb = vb.length === 4 && vb.every(isFinite) && vb[2] > 0 && vb[3] > 0 ? vb : [0, 0, parseFloat(svg.getAttribute("width")) || 1000, parseFloat(svg.getAttribute("height")) || 1000];
+        } else {
+          const url = URL.createObjectURL(await r.blob()); const im = new Image(); im.src = url;
+          try { await im.decode(); } catch (_) { throw keyed("notImage", t.file); }
+          t.url = url; t.vb = [0, 0, im.naturalWidth, im.naturalHeight];
+        }
+      } catch (e) { if (cur === t) say($("sheetLoad"), () => T.fail(why(e))); return; }
+    }
+    if (cur !== t) return;
+    img.src = t.url; img.alt = t.name; img.hidden = false; $("sheetLoad").hidden = true; fit();
+  }
+  function fit() {
+    const t = sheetTab(); if (!t) return;
+    const W = sheet.clientWidth, H = sheet.clientHeight, [, , w, h] = t.vb;
+    k = Math.min(W / w, H / h) * 0.95; tx = (W - w * k) / 2; ty = (H - h * k) / 2; place();
+  }
+  $("sheetFit").onclick = fit;
+  function place() {
+    const t = sheetTab(); if (!t) return;
+    img.style.width = t.vb[2] * k + "px"; img.style.height = t.vb[3] * k + "px";
+    img.style.left = tx + "px"; img.style.top = ty + "px"; drawPins();
+  }
+  function zoomAt(px, py, f) {
+    const t = sheetTab(); if (!t) return;
+    const base = Math.min(sheet.clientWidth / t.vb[2], sheet.clientHeight / t.vb[3]);
+    const nk = Math.min(Math.max(k * f, base * 0.3), base * 30); f = nk / k;
+    tx = px - (px - tx) * f; ty = py - (py - ty) * f; k = nk;
+  }
+  const toSvg = (px, py) => [cur.vb[0] + (px - tx) / k, cur.vb[1] + (py - ty) / k];
+  const toPx = (x, y) => [tx + (x - cur.vb[0]) * k, ty + (y - cur.vb[1]) * k];
+  const markTab = (m) => m.tab;
+  function drawPins() {
+    const pins = $("sheetPins"); pins.textContent = "";
+    const t = sheetTab(); if (!t) return;
+    const pin = (x, y, label, cls) => { const [px, py] = toPx(x, y); const e = document.createElement("div"); e.className = "pin" + (cls ? " " + cls : ""); e.textContent = label; e.style.left = px + "px"; e.style.top = py + "px"; pins.append(e); };
+    marks.forEach((m, i) => { if (markTab(m) === t.name && m.row == null) pin(m.x, m.y, String(i + 1)); });
+    if (pick && pick.tab === t.name) pin(pick.x, pick.y, "", "new");
+  }
+  new ResizeObserver(() => { const W = sheet.clientWidth; if (W && !sheetW) fit(); else place(); sheetW = W; }).observe(sheet);
+  const pts = new Map(); let tap = null;
+  const rel = (e) => { const r = sheet.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  sheet.addEventListener("pointerdown", (e) => {
+    try { sheet.setPointerCapture(e.pointerId); } catch (_) { /* 取れなくても動く */ } pts.set(e.pointerId, rel(e));
+    tap = pts.size === 1 ? { x: e.clientX, y: e.clientY, t: Date.now() } : null;
+  });
+  sheet.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId)) return;
+    const before = [...pts.values()]; pts.set(e.pointerId, rel(e)); const after = [...pts.values()];
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 6) tap = null;
+    const mid = (a) => [(a[0][0] + a[a.length - 1][0]) / 2, (a[0][1] + a[a.length - 1][1]) / 2];
+    const [x0, y0] = mid(before), [x1, y1] = mid(after);
+    if (after.length >= 2) {
+      const d0 = Math.hypot(before[0][0] - before[1][0], before[0][1] - before[1][1]), d1 = Math.hypot(after[0][0] - after[1][0], after[0][1] - after[1][1]);
+      if (d0 > 0) zoomAt(x0, y0, d1 / d0);
+    }
+    tx += x1 - x0; ty += y1 - y0; place();
+  });
+  const up = (e) => {
+    if (!pts.delete(e.pointerId)) return;
+    const t = sheetTab();
+    if (e.type !== "pointerup" || !tap || pts.size || Date.now() - tap.t > 600 || !t) { tap = null; return; }
+    tap = null;
+    const [x, y] = toSvg(...rel(e)), [vx, vy, vw, vh] = t.vb;
+    if (x < vx || y < vy || x > vx + vw || y > vy + vh) return;
+    const dp = t.type === "image" || vw > 2000 ? 0 : 1;  // 座標の桁: 画像（画素）と大きな座標の図は整数で
+    pick = { tab: t.name, x: +x.toFixed(dp), y: +y.toFixed(dp) };
+    const p = pick, im = t.type === "image"; showPick(t.name, () => T.sheetXy(p.x, p.y, im)); drawPins();
+  };
+  sheet.addEventListener("pointerup", up); sheet.addEventListener("pointercancel", up);
+  sheet.addEventListener("wheel", (e) => { e.preventDefault(); const [px, py] = rel(e); zoomAt(px, py, Math.exp(-e.deltaY * 0.0015)); place(); }, { passive: false });
+
+  // 表（table）: CSV（1 行目が見出し）。ますを押すと {tab,row,col}、行の番号を押すと {tab,row}。row は見出しを数えない 1 から
+  function parseCsv(text) {
+    const rows = []; let row = [], f = "", q = false;
+    text = text.replace(/^\uFEFF/, "");
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ",") { row.push(f); f = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+      else f += c;
+    }
+    if (f !== "" || row.length) { row.push(f); rows.push(row); }
+    return rows.filter((r) => r.length > 1 || r[0] !== "");
+  }
+  async function showTable(t) {
+    const pane = $("tablePane");
+    if (t.rendered) { pane.textContent = ""; pane.append(t.rendered); decorateTable(); return; }
+    loadingIn(pane);
+    try {
+      const r = await fetch(t.file); if (!r.ok) throw new Error(t.file + " " + r.status);
+      const rows = parseCsv(await r.text()); const head = rows[0] || [], body = rows.slice(1);
+      const tb = document.createElement("table"); tb.className = "csv";
+      const hr = tb.createTHead().insertRow(); const h0 = document.createElement("th"); say(h0, () => T.rowHead); hr.append(h0);
+      head.forEach((h) => { const th = document.createElement("th"); th.textContent = h; hr.append(th); });
+      const tbody = tb.createTBody();
+      body.forEach((cells, ri) => {
+        const tr = tbody.insertRow(); const rn = document.createElement("th"); rn.className = "rn"; rn.textContent = String(ri + 1); rn.dataset.row = String(ri + 1); tr.append(rn);
+        const n = Math.max(head.length, cells.length);
+        for (let ci = 0; ci < n; ci++) {
+          const td = tr.insertCell(); const v = cells[ci] ?? ""; td.textContent = v;
+          td.dataset.row = String(ri + 1); td.dataset.col = head[ci] || String(ci + 1);
+          if (/^[-+]?[\d,]+(\.\d+)?$/.test(v.trim())) td.className = "n";
+        }
+      });
+      tb.addEventListener("click", (e) => {
+        const c = e.target.closest("td, th.rn"); if (!c || !c.dataset.row) return;
+        pick = { tab: t.name, row: +c.dataset.row }; if (c.tagName === "TD") pick.col = c.dataset.col;
+        const p = pick; showPick(t.name, () => T.rowAt(p.row) + (p.col ? ` · ${p.col}` : "")); decorateTable();
+      });
+      t.rendered = tb;
+      if (cur === t) { pane.textContent = ""; pane.append(tb); decorateTable(); }
+    } catch (e) { if (cur === t) loadingIn(pane, () => T.fail(why(e))); }
+  }
+  function decorateTable() {
+    if (!cur || cur.type !== "table" || !cur.rendered) return;
+    const tb = cur.rendered;
+    tb.querySelectorAll(".tag").forEach((e) => e.remove()); tb.querySelectorAll(".pick").forEach((e) => e.classList.remove("pick"));
+    const cell = (row, col) => [...tb.querySelectorAll(col == null ? "th.rn" : "td")].find((c) => c.dataset.row === String(row) && (col == null || c.dataset.col === col));
+    marks.forEach((m, i) => {
+      if (m.tab !== cur.name || m.row == null) return;
+      const c = cell(m.row, m.col) || cell(m.row); if (!c) return;
+      const s = document.createElement("span"); s.className = "tag"; s.textContent = String(i + 1); c.prepend(s);
+    });
+    if (pick && pick.tab === cur.name) { const c = cell(pick.row, pick.col); if (c) c.classList.add("pick"); }
+  }
+
+  // 文書（markdown）: 小さな読み方（見出し・段落・箇条・表・コード・引用・太字・リンク）。HTML は書いても文字のまま出す
+  async function showDoc(t) {
+    const pane = $("docPane");
+    if (t.html == null) {
+      loadingIn(pane);
+      try { const r = await fetch(t.file); if (!r.ok) throw new Error(t.file + " " + r.status); t.html = md(await r.text()); }
+      catch (e) { if (cur === t) loadingIn(pane, () => T.fail(why(e))); return; }
+    }
+    if (cur === t) { pane.innerHTML = '<div class="doc">' + t.html + "</div>"; pane.scrollTop = 0; }
+  }
+  function loadingIn(pane, f = () => T.loading) { const d = document.createElement("div"); d.className = "load"; pane.textContent = ""; pane.append(d); say(d, f); }
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const inline = (s) => s.split(/(`[^`]+`)/).map((p, i) => i % 2 ? "<code>" + esc(p.slice(1, -1)) + "</code>" : esc(p)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')).join("");
+  function md(src) {
+    const L = src.replace(/\r\n?/g, "\n").split("\n"); let out = "", i = 0;
+    const LIST = /^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/;
+    const start = (l) => /^\s*(```|#{1,6}\s|>|\|)/.test(l) || LIST.test(l) || /^\s*([-*_])(\s*\1){2,}\s*$/.test(l);
+    const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+    while (i < L.length) {
+      const l = L[i];
+      if (!l.trim()) { i++; continue; }
+      if (/^\s*```/.test(l)) { const b = []; i++; while (i < L.length && !/^\s*```/.test(L[i])) b.push(L[i++]); i++; out += "<pre><code>" + esc(b.join("\n")) + "</code></pre>"; continue; }
+      let m = l.match(/^(#{1,6})\s+(.*)$/);
+      if (m) { const n = m[1].length; out += `<h${n}>${inline(m[2])}</h${n}>`; i++; continue; }
+      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out += "<hr>"; i++; continue; }
+      if (/^\s*\|/.test(l) && i + 1 < L.length && /^\s*\|?\s*:?-{2,}/.test(L[i + 1])) {
+        let h = "<div class=\"tw\"><table><thead><tr>" + cells(l).map((c) => "<th>" + inline(c) + "</th>").join("") + "</tr></thead><tbody>"; i += 2;
+        while (i < L.length && /^\s*\|/.test(L[i])) h += "<tr>" + cells(L[i++]).map((c) => "<td>" + inline(c) + "</td>").join("") + "</tr>";
+        out += h + "</tbody></table></div>"; continue;
+      }
+      if (/^\s*>/.test(l)) { const b = []; while (i < L.length && /^\s*>/.test(L[i])) b.push(L[i++].replace(/^\s*>\s?/, "")); out += "<blockquote>" + md(b.join("\n")) + "</blockquote>"; continue; }
+      if (LIST.test(l)) {
+        const items = [];
+        while (i < L.length) {
+          const x = L[i].match(LIST);
+          if (x) { items.push({ ind: x[1].length, ol: !!x[3], n: +x[3] || 1, text: x[4] }); i++; }
+          else if (L[i].trim() && /^\s+/.test(L[i]) && items.length) { items[items.length - 1].text += " " + L[i].trim(); i++; }
+          else break;
+        }
+        const st = []; let h = "";
+        for (const it of items) {
+          while (st.length && it.ind < st[st.length - 1].ind) h += "</li></" + st.pop().tag + ">";
+          const top = st[st.length - 1];
+          if (!top || it.ind > top.ind) { const tag = it.ol ? "ol" : "ul"; st.push({ ind: it.ind, tag }); h += `<${tag}${it.ol && it.n !== 1 ? ` start="${it.n}"` : ""}><li>`; }
+          else h += "</li><li>";
+          h += inline(it.text);
+        }
+        while (st.length) h += "</li></" + st.pop().tag + ">";
+        out += h; continue;
+      }
+      const b = []; while (i < L.length && L[i].trim() && !(b.length && start(L[i]))) b.push(L[i++].trim());
+      out += "<p>" + inline(b.join("\n")).replace(/\n/g, "<br>") + "</p>";
+    }
+    return out;
+  }
+
+  // 印の置き場: パソコンの窓（WebView2）
+  const host = window.chrome && window.chrome.webview;
+  let marks = [];
+  function where(m) {
+    if (m.row != null) return `${m.tab} · ${T.rowAt(m.row)}` + (m.col ? ` · ${m.col}` : "");
+    if (markTab(m)) return `${markTab(m)} · X ${m.x} Y ${m.y}`;
+    return `${m.part} · X ${m.x} Y ${m.y} Z ${m.z}`;
+  }
+  function drawMarks() {
+    markGroup.clear();
+    const ul = $("marks"); ul.textContent = "";
+    marks.forEach((m, i) => {
+      if (!markTab(m) && m.part) { const s = new THREE.Mesh(dot(1), markMat()); s.renderOrder = 9; s.position.set(m.x, m.y, m.z); markGroup.add(s); }
+      const li = document.createElement("li");
+      const n = document.createElement("span"); n.className = "num"; n.textContent = String(i + 1);
+      const t = document.createElement("div"); t.className = "mtext";
+      const b = document.createElement("div"); b.textContent = m.note || T.noNote;
+      const xyz = document.createElement("div"); xyz.className = "xyz"; xyz.textContent = where(m);
+      t.append(b, xyz);
+      const del = document.createElement("button"); del.textContent = T.del; del.onclick = () => remove(m);
+      li.append(n, t, del); ul.append(li);
+    });
+    drawPins(); decorateTable();
+  }
+  async function remove(m) {
+    marks = marks.filter((x) => x !== m); drawMarks();
+    if (host) host.postMessage({ type: "marks", marks });
+  }
+  $("save").onclick = () => {
+    if (!pick) return;
+    marks.push({ ...pick, note: $("pickNote").value.trim(), at: new Date().toISOString() });
+    drawMarks(); if (host) host.postMessage({ type: "marks", marks });
+    $("cancel").onclick();
+  };
+  // 「直して」は、このフォルダで開いた AI エージェントに言う（開くコマンドつき）
+  relang.push(drawMarks);
+  if (host) {
+    $("dbNote").hidden = true; $("aiBox").hidden = !dir;
+    // 窓は、開いたとき（ready）と marks.json が変わったとき（AI が直した印を消したときなど）に印を送ってくる
+    host.addEventListener("message", (e) => { const d = e.data || {}; if (d.type === "marks") { marks = d.marks || []; drawMarks(); } });
+    host.postMessage({ type: "ready" });
+  } else say($("dbNote"), () => T.localOnly);
+})();
+</script>

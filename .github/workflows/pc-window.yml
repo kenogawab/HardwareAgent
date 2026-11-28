@@ -1,0 +1,78 @@
+# パソコンの窓（app/）を Windows でビルドする。main の VERSION の版（v<VERSION>）がまだ Releases に無ければ、zip と SHA-256 を置く（v* のタグでも置く）（未署名）
+# Builds the PC window (app/) on Windows. Publishes a zip and its SHA-256 to Releases when main's VERSION (v<VERSION>) is not released yet, or on a v* tag (unsigned).
+name: pc-window
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]          # タグの push には下の paths は効かない（いつも動く）
+    paths: ["VERSION", "app/**", "viewer/**", "template/**", "LICENSE", "TRADEMARKS.md", "THIRD-PARTY-NOTICES.txt", "README.md", "README.ja.md", ".github/workflows/pc-window.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - run: dotnet publish app/HardwareAgent.csproj -c Release -o out
+      - run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item out/HardwareAgent.exe, LICENSE, TRADEMARKS.md, THIRD-PARTY-NOTICES.txt, README.md, README.ja.md dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HardwareAgent-win-x64
+          path: dist/
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write     # Releases を作るのはこの job だけ
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: VERSION
+          sparse-checkout-cone-mode: false
+      - name: 版の名前（タグなら タグ、main なら v<VERSION>）・もう出ていれば止める
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then TAG="$GITHUB_REF_NAME"; else TAG="v$(tr -d ' \r\n' < VERSION)"; fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "SKIP=1" >> "$GITHUB_ENV"; echo "$TAG はもう出ている"; fi
+          # 正式な版（- の無い版）は kenogawab/HardwareAgent でだけ出す。ほかの所（フォークなど）では試しの版（0.1.0-rc.1 など）だけ
+          case "$TAG" in *-*) ;; *) if [ "$GITHUB_REPOSITORY" != "kenogawab/HardwareAgent" ]; then echo "SKIP=1" >> "$GITHUB_ENV"; echo "正式な版は公開リポジトリでだけ出す"; fi;; esac
+      - uses: actions/download-artifact@v4
+        if: env.SKIP != '1'
+        with:
+          name: HardwareAgent-win-x64
+          path: HardwareAgent
+      - name: zip と SHA-256
+        if: env.SKIP != '1'
+        run: |
+          zip_name="HardwareAgent-${TAG}-win-x64.zip"
+          (cd HardwareAgent && zip -9 "../$zip_name" HardwareAgent.exe LICENSE TRADEMARKS.md THIRD-PARTY-NOTICES.txt README.md README.ja.md)
+          sha256sum "$zip_name" > SHA256SUMS.txt
+          (cd HardwareAgent && sha256sum HardwareAgent.exe) >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          {
+            echo "Unsigned Windows build. If Windows shows \"Windows protected your PC\", choose **More info** → **Run anyway**."
+            echo "未署名です。「Windows によって PC が保護されました」が出たら「詳細情報」→「実行」を押してください。"
+            echo
+            echo "SHA-256:"
+            echo '```'
+            cat SHA256SUMS.txt
+            echo '```'
+          } > notes.md
+          echo "ZIP=$zip_name" >> "$GITHUB_ENV"
+      - name: Releases に置く
+        if: env.SKIP != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""; case "$TAG" in *-*) pre="--prerelease";; esac
+          gh release create "$TAG" "$ZIP" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HardwareAgent $TAG" --notes-file notes.md $pre

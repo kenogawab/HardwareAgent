@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="120mm" viewBox="0 0 200 120">
+  <!-- 窓の「図面」を試すための、手で書いた絵。本物の回路ではない（KiCad が出した物でもない） -->
+  <rect x="2" y="2" width="196" height="116" fill="#fff" stroke="#888" stroke-width="0.5"/>
+  <g fill="none" stroke="#123" stroke-width="0.8">
+    <!-- 電池 -->
+    <line x1="30" y1="50" x2="30" y2="56"/><line x1="22" y1="56" x2="38" y2="56"/>
+    <line x1="26" y1="60" x2="34" y2="60" stroke-width="1.6"/><line x1="30" y1="60" x2="30" y2="80"/>
+    <!-- 上の線 -->
+    <polyline points="30,50 30,30 70,30"/>
+    <!-- スイッチ -->
+    <circle cx="72" cy="30" r="1.5"/><line x1="73" y1="29" x2="88" y2="22"/><circle cx="90" cy="30" r="1.5"/>
+    <!-- 抵抗 -->
+    <polyline points="92,30 110,30 112,26 116,34 120,26 124,34 128,26 132,34 134,30 150,30 150,45"/>
+    <!-- LED -->
+    <polygon points="142,45 158,45 150,58"/><line x1="142" y1="58" x2="158" y2="58"/>
+    <line x1="160" y1="48" x2="166" y2="44"/><line x1="160" y1="53" x2="166" y2="49"/>
+    <!-- 下の線 -->
+    <polyline points="150,58 150,80 30,80"/>
+  </g>
+  <g font-family="sans-serif" font-size="5" fill="#123">
+    <text x="40" y="60">BT1</text>
+    <text x="74" y="18">SW1</text>
+    <text x="114" y="22">R1</text>
+    <text x="160" y="60">D1</text>
+    <text x="8" y="112" font-size="4" fill="#666">例の図面（手で書いた・本物の回路ではない）</text>
+  </g>
+</svg>

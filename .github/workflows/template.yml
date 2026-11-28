@@ -1,0 +1,14 @@
+# 設計のひな形（template/ の CLAUDE.md・AGENTS.md）が決まり（rules/hardware.md）とずれていないか
+name: template
+on:
+  push:
+    paths: ["rules/**", "template/**", "scripts/**", ".github/workflows/template.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/build_template.py --check

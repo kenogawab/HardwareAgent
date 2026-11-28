@@ -1,0 +1,4 @@
+.hwa-local.json
+bin/
+obj/
+__pycache__/

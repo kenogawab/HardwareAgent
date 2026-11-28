@@ -1,0 +1,11 @@
+{
+  "format": "hardwareagent-project",
+  "version": 2,
+  "title": "図面の例（箱と手で書いた図）",
+  "units": "mm",
+  "up": "z",
+  "tabs": [
+    {"type": "3d", "name": "3D", "computed_at": "2026-01-01T00:00:00Z", "parts": [{"name": "箱", "file": "box.stl"}]},
+    {"type": "svg", "name": "回路図", "file": "schematic.svg", "computed_at": "2026-01-01T00:00:00Z"}
+  ]
+}
